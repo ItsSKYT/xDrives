@@ -1,0 +1,5 @@
+# Prepend a stub fuse.pc so `fuser` (libfuse) compiles on macOS without
+# FUSE-T/macFUSE installed. pkg-config still searches the system paths
+# afterwards. The real dylib is weak-linked in build.rs.
+[env]
+PKG_CONFIG_PATH = { value = "../vendor/fuse-t/pkgconfig", relative = true, force = false }

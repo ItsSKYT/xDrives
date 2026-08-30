@@ -107,6 +107,8 @@ lerna-debug.log*
 .stylelintcache
 chunk-cache/
 .cargo/
+!src-tauri/.cargo/
+!src-tauri/.cargo/config.toml
 .rustup/
 
 # Test / coverage

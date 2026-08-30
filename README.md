@@ -71,7 +71,20 @@ Outputs:
 
 - Windows: `.msi` / `.exe` (NSIS)
 - Linux: `.deb` / `.AppImage`
-- macOS: `.dmg`
+- macOS: `.dmg` (`aarch64` = Apple Silicon, `x64` = Intel)
+
+### macOS Gatekeeper
+
+GitHub Actions builds are **ad-hoc signed**, not notarized (that needs a paid Apple Developer ID). After copying `xDrives.app` from the DMG into `/Applications`, Finder may block it.
+
+Open it once with a right-click → **Open**, or:
+
+```bash
+xattr -cr /Applications/xDrives.app
+open /Applications/xDrives.app
+```
+
+On macOS Sequoia and later you can also allow it under **System Settings → Privacy & Security**.
 
 Unit tests (no live servers required):
 

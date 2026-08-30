@@ -39,12 +39,9 @@
       "iconAsTemplate": false
     }
   },
-    "bundle": {
+  "bundle": {
     "active": true,
     "targets": "all",
-    "resources": [
-      "vendor/winfsp/winfsp-x64.dll"
-    ],
     "icon": [
       "icons/icon.png",
       "icons/32x32.png",
@@ -72,7 +69,8 @@
     },
     "macOS": {
       "minimumSystemVersion": "12.0",
-      "hardenedRuntime": true
+      "hardenedRuntime": false,
+      "signingIdentity": "-"
     },
     "linux": {
       "deb": {

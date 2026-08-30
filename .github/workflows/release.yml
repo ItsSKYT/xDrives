@@ -51,7 +51,7 @@ jobs:
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "xDrives ${{ github.ref_name }}"
-          releaseBody: "Native drive mounts for SFTP, WebDAV, FTP, SMB, Google Drive, OneDrive, Dropbox and S3."
+          releaseBody: "Native drive mounts for SFTP, WebDAV, FTP, SMB, Google Drive, OneDrive, Dropbox and S3. macOS: use the aarch64 DMG on Apple Silicon. If Finder blocks the app, right-click → Open, or run: xattr -cr /Applications/xDrives.app"
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}

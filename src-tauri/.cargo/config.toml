@@ -1,10 +1,4 @@
 # Stub fuse.pc so `fuser` compiles without FUSE-T/macFUSE.
-# ld64 `-weak-l` keeps the dylib optional (CI and machines without FUSE-T).
+# Do not put -lfuse in rustflags: that also links dependency build scripts.
 [env]
 PKG_CONFIG_PATH = { value = "../vendor/fuse-t/pkgconfig", relative = true, force = false }
-
-[target.'cfg(target_os = "macos")']
-rustflags = [
-  "-C", "link-arg=-Wl,-weak-lfuse-t",
-  "-C", "link-arg=-Wl,-weak-lfuse",
-]

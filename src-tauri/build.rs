@@ -22,9 +22,16 @@ fn main() {
 }
 
 fn weak_link_macos_fuse() {
-    println!("cargo:rerun-if-changed=vendor/fuse-t/pkgconfig/fuse.pc");
-    println!("cargo:rustc-link-search=native=/usr/local/lib");
-    println!("cargo:rustc-link-search=native=/opt/homebrew/lib");
+    let dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("vendor").join("fuse-t");
+    println!("cargo:rerun-if-changed={}", dir.join("pkgconfig").join("fuse.pc").display());
+    for name in ["libfuse-t.tbd", "libfuse-t-brew.tbd", "libfuse.tbd"] {
+        let tbd = dir.join(name);
+        println!("cargo:rerun-if-changed={}", tbd.display());
+        // Only xDrives artifacts (bin / cdylib / libtest), not dep build scripts.
+        // ld requires a file at link time even for -weak_library; the .tbd is that file.
+        // Runtime still loads the real dylib from the TBD install-name if present.
+        println!("cargo:rustc-link-arg=-Wl,-weak_library,{}", tbd.display());
+    }
 }
 
 fn stage_winfsp() {

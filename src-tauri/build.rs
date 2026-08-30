@@ -25,14 +25,6 @@ fn weak_link_macos_fuse() {
     println!("cargo:rerun-if-changed=vendor/fuse-t/pkgconfig/fuse.pc");
     println!("cargo:rustc-link-search=native=/usr/local/lib");
     println!("cargo:rustc-link-search=native=/opt/homebrew/lib");
-    // rustc's `dylib:+weak` modifier is not in all stable toolchains; ld64 `-weak-l`
-    // is optional if the dylib is missing (CI without FUSE-T).
-    for flag in ["-Wl,-weak-lfuse-t", "-Wl,-weak-lfuse"] {
-        println!("cargo:rustc-link-arg={flag}");
-        println!("cargo:rustc-link-arg-bins={flag}");
-        println!("cargo:rustc-link-arg-tests={flag}");
-        println!("cargo:rustc-link-arg-cdylib={flag}");
-    }
 }
 
 fn stage_winfsp() {

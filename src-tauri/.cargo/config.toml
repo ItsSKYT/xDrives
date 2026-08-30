@@ -1,5 +1,10 @@
-# Prepend a stub fuse.pc so `fuser` (libfuse) compiles on macOS without
-# FUSE-T/macFUSE installed. pkg-config still searches the system paths
-# afterwards. The real dylib is weakly linked via ld64 `-weak-l` in build.rs.
+# Stub fuse.pc so `fuser` compiles without FUSE-T/macFUSE.
+# ld64 `-weak-l` keeps the dylib optional (CI and machines without FUSE-T).
 [env]
 PKG_CONFIG_PATH = { value = "../vendor/fuse-t/pkgconfig", relative = true, force = false }
+
+[target.'cfg(target_os = "macos")']
+rustflags = [
+  "-C", "link-arg=-Wl,-weak-lfuse-t",
+  "-C", "link-arg=-Wl,-weak-lfuse",
+]

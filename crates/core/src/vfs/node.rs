@@ -111,7 +111,7 @@ impl St {
         let mut f = std::fs::File::create(&tmp)?;
         std::io::Write::write_all(&mut f, &serde_json::to_vec(&s)?)?;
         if durable {
-            f.sync_all()?;
+            local::sync(&f)?;
         }
         drop(f);
         std::fs::rename(&tmp, self.base.with_extension("json"))?;
@@ -273,7 +273,7 @@ impl Node {
         };
         // Najpierw treść: opis nie może mówić o danych, których na dysku jeszcze nie ma.
         if let Some(f) = f {
-            f.sync_data()?;
+            local::sync(&f)?;
         }
         let mut s = self.s.lock();
         if s.dirty() {

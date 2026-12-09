@@ -42,6 +42,22 @@ pub fn write_at(f: &File, b: &[u8], off: u64) -> Result<()> {
     Ok(())
 }
 
+/// Utrwala plik na dysku. Na macOS `sync_all` z Rusta opróżnia też pamięć samego dysku, co trwa
+/// wielokrotnie dłużej; programy zwykle tego nie robią, więc i my używamy zwykłego `fsync`.
+pub fn sync(f: &File) -> Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::fd::AsRawFd;
+        if unsafe { libc::fsync(f.as_raw_fd()) } == 0 {
+            Ok(())
+        } else {
+            Err(std::io::Error::last_os_error())
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    f.sync_all()
+}
+
 pub fn open_sparse(p: &std::path::Path) -> Result<File> {
     let f = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(p)?;
     #[cfg(windows)]

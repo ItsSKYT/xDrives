@@ -8,6 +8,14 @@ Dyski zdalne jako zwykłe dyski w systemie: litery w Windows, wolumeny w Finderz
 | macOS | 12 lub nowszy | `/Volumes/<nazwa>` |
 | Linux | pakiet `fuse3` | `~/xDrives/<nazwa>` |
 
+## Pobieranie
+
+Pliki są w [wydaniach](https://github.com/ItsSKYT/xDrives/releases/latest).
+
+- **Windows:** `xDrives-…-windows-x64.exe`. Uruchom, instalacja nie jest potrzebna. Program nie jest podpisany, więc SmartScreen może poprosić o potwierdzenie („Więcej informacji”, „Uruchom mimo to”).
+- **macOS:** `…-macos-arm64.dmg` (Apple Silicon) albo `…-macos-x64.dmg` (Intel). Przeciągnij xDrives do Programów. Program nie jest notaryzowany, więc za pierwszym razem zezwól na niego w Ustawieniach systemowych, w sekcji Prywatność i ochrona.
+- **Linux:** `.deb` (Ubuntu 22.04, Debian 12 lub nowsze) albo `.tar.gz`.
+
 ## Co obsługuje
 
 SFTP, WebDAV, FTP, FTPS, S3 (też MinIO i R2), udziały SMB, Google Drive, OneDrive, Dropbox.

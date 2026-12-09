@@ -1,0 +1,24 @@
+[workspace]
+resolver = "2"
+members = ["crates/core", "crates/app"]
+
+[workspace.package]
+version = "2.0.0"
+edition = "2021"
+license = "MIT"
+
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+# Tryb inspektora GPUI (włączany asercjami) wymaga niestabilnego Rusta, więc biblioteki budujemy bez asercji.
+[profile.dev.package."*"]
+opt-level = 2
+debug-assertions = false
+[profile.dev.build-override]
+debug-assertions = false
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true

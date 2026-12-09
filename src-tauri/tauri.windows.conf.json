@@ -1,7 +1,0 @@
-{
-  "bundle": {
-    "resources": [
-      "vendor/winfsp/winfsp-x64.dll"
-    ]
-  }
-}

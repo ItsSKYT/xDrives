@@ -1,7 +1,0 @@
-This folder contains an unmodified WinFsp user-mode DLL redistributed
-under the WinFsp FLOSS exception (GPLv3 + additional permissions).
-
-WinFsp - Windows File System Proxy
-Copyright (C) Bill Zissimopoulos
-https://github.com/winfsp/winfsp
-https://winfsp.dev

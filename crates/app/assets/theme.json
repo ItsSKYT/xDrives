@@ -1,0 +1,16 @@
+{"name":"xDrives","themes":[
+{"is_default":true,"name":"xDrives Light","mode":"light","font.size":14,"radius":7,"radius.lg":10,"shadow":false,"colors":{
+"background":"#fafafa","foreground":"#171717","border":"#e5e5e5","title_bar.background":"#fafafa","title_bar.border":"#fafafa",
+"muted.background":"#efefef","muted.foreground":"#666666","accent.background":"#ebebeb","accent.foreground":"#171717",
+"primary.background":"#262626","primary.hover.background":"#3a3a3a","primary.active.background":"#171717","primary.foreground":"#ffffff",
+"secondary.background":"#efefef","secondary.hover.background":"#e6e6e6","secondary.active.background":"#dcdcdc","secondary.foreground":"#171717",
+"popover.background":"#ffffff","popover.foreground":"#171717","list.hover.background":"#f3f3f3","input.border":"#d4d4d4","ring":"#8a8a8a","caret":"#171717",
+"switch.background":"#cfcfcf","switch.thumb.background":"#ffffff","success.background":"#12875a","success.foreground":"#ffffff","warning.background":"#a8690c","warning.foreground":"#ffffff","danger.background":"#cf2836","danger.foreground":"#ffffff","selection.background":"#00000026"}},
+{"is_default":true,"name":"xDrives Dark","mode":"dark","font.size":14,"radius":7,"radius.lg":10,"shadow":false,"colors":{
+"background":"#161616","foreground":"#ebebeb","border":"#2b2b2b","title_bar.background":"#161616","title_bar.border":"#161616",
+"muted.background":"#262626","muted.foreground":"#969696","accent.background":"#303030","accent.foreground":"#ebebeb",
+"primary.background":"#e5e5e5","primary.hover.background":"#f5f5f5","primary.active.background":"#cfcfcf","primary.foreground":"#171717",
+"secondary.background":"#262626","secondary.hover.background":"#303030","secondary.active.background":"#383838","secondary.foreground":"#ebebeb",
+"popover.background":"#1d1d1d","popover.foreground":"#ebebeb","list.hover.background":"#1b1b1b","input.border":"#383838","ring":"#7a7a7a","caret":"#ebebeb",
+"switch.background":"#454545","switch.thumb.background":"#161616","success.background":"#3ecf8e","success.foreground":"#06281a","warning.background":"#f0ad45","warning.foreground":"#2a1c03","danger.background":"#e5525f","danger.foreground":"#ffffff","selection.background":"#ffffff33"}}
+]}

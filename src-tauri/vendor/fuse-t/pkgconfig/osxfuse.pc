@@ -1,5 +1,0 @@
-Name: osxfuse
-Description: Compile stub so fuser can build without macFUSE installed. Runtime uses a weak link to libfuse / libfuse-t.
-Version: 2.9.9
-Cflags: -D_FILE_OFFSET_BITS=64
-Libs:

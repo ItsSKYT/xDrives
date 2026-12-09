@@ -1,4 +1,0 @@
-# Stub fuse.pc so `fuser` compiles without FUSE-T/macFUSE.
-# Do not put -lfuse in rustflags: that also links dependency build scripts.
-[env]
-PKG_CONFIG_PATH = { value = "../vendor/fuse-t/pkgconfig", relative = true, force = false }

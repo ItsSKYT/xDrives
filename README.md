@@ -1,64 +1,77 @@
-# xDrives
+<p align="center"><img src="docs/banner-en.png" alt="xDrives: remote storage as regular drives" width="100%"></p>
 
-Dyski zdalne jako zwykłe dyski w systemie: litery w Windows, wolumeny w Finderze, katalogi w Linuksie. Jeden plik programu: bez sterowników, bez instalatora, bez WebView.
+<p align="center"><b>English</b> · <a href="README.pl.md">Polski</a></p>
 
-| System | Wymagania | Gdzie są dyski |
-|---|---|---|
-| Windows | 11 24H2 lub nowszy (starsze nie łączą dysków sieciowych na własnym porcie) | `S:`, `T:`… |
-| macOS | 12 lub nowszy | `/Volumes/<nazwa>` |
-| Linux | pakiet `fuse3` | `~/xDrives/<nazwa>` |
+<p align="center">
+  <a href="https://github.com/ItsSKYT/xDrives/releases/latest"><img src="https://img.shields.io/github/v/release/ItsSKYT/xDrives?style=flat-square&label=version&color=white&labelColor=262626" alt="version"></a>
+  <a href="https://github.com/ItsSKYT/xDrives/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/ItsSKYT/xDrives/ci.yml?branch=main&style=flat-square&label=tests&labelColor=262626" alt="tests"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-white?style=flat-square&labelColor=262626" alt="license: MIT"></a>
+</p>
 
-## Pobieranie
+xDrives mounts your servers and cloud storage as regular drives: letters in Windows, volumes in Finder, folders in Linux. It is a single native app with no drivers to install and no WebView.
 
-Pliki są w [wydaniach](https://github.com/ItsSKYT/xDrives/releases/latest).
+**Works with** SFTP, WebDAV (including Nextcloud), FTP, FTPS, S3 (also MinIO and R2), SMB, Google Drive, OneDrive and Dropbox.
 
-- **Windows:** `xDrives-…-windows-x64.exe`. Uruchom, instalacja nie jest potrzebna. Program nie jest podpisany, więc SmartScreen może poprosić o potwierdzenie („Więcej informacji”, „Uruchom mimo to”).
-- **macOS:** `…-macos-arm64.dmg` (Apple Silicon) albo `…-macos-x64.dmg` (Intel). Przeciągnij xDrives do Programów. Program nie jest notaryzowany, więc za pierwszym razem zezwól na niego w Ustawieniach systemowych, w sekcji Prywatność i ochrona.
-- **Linux:** `.deb` (Ubuntu 22.04, Debian 12 lub nowsze) albo `.tar.gz`.
+## Download
 
-## Co obsługuje
+Get the [latest release](https://github.com/ItsSKYT/xDrives/releases/latest):
 
-SFTP, WebDAV, FTP, FTPS, S3 (też MinIO i R2), udziały SMB, Google Drive, OneDrive, Dropbox.
+| System | File | Drives appear in | Requires |
+|---|---|---|---|
+| **Windows** | `windows-x64.exe` | `S:`, `T:`… | Windows 11 24H2 or newer |
+| **macOS**, Apple Silicon | `macos-arm64.dmg` | `/Volumes/<name>` | macOS 12 or newer |
+| **macOS**, Intel | `macos-x64.dmg` | `/Volumes/<name>` | macOS 12 or newer |
+| **Linux**, x64 or ARM | `.deb` or `.tar.gz` | `~/xDrives/<name>` | `fuse3`; Ubuntu 22.04, Debian 12 or newer |
 
-Chmury wymagają własnego identyfikatora aplikacji (client ID); formularz podpowiada, gdzie go utworzyć.
+<details>
+<summary><b>First launch: your system may ask for confirmation</b></summary>
 
-## Jak działa
+<br>The builds are not signed.
 
-W Windows i macOS w programie pracuje mały serwer SMB 3.1.1, dostępny tylko na tym komputerze i z losowym hasłem. Dysk montuje klient sieciowy wbudowany w system. W Linuksie dysk działa przez FUSE.
+- **Windows:** in SmartScreen choose **More info**, then **Run anyway**. There is nothing to install.
+- **macOS:** drag xDrives to Applications and open it. Then allow it in **System Settings → Privacy & Security**.
 
-- Zapis trafia najpierw na dysk lokalny i wysyła się w tle. Po awarii lub utracie sieci wysyłka rusza dalej.
-- Odczyt pobiera dane z wyprzedzeniem i trzyma je w pamięci podręcznej.
-- Gdy plik zmienił się w dwóch miejscach naraz, zostają obie wersje.
-- Hasła są w Menedżerze poświadczeń (Windows), pęku kluczy (macOS) albo Secret Service (Linux; gdy go nie ma, w zaszyfrowanym pliku). Połączenia z poprzedniej wersji wczytują się same.
+</details>
 
-## Na co uważać
+<p align="center"><img src="docs/screens-en.png" alt="Drive list, new drive form and settings" width="100%"></p>
 
-- macOS: serwery zdalne nie przechowują metadanych Findera (tagów, etykiet, rozszerzonych atrybutów), więc na dysku znikają one bez ostrzeżenia. Treść plików jest bezpieczna.
-- Dowiązania do katalogów na serwerze zachowują się jak zwykłe katalogi: usunięcie ich zawartości usuwa pliki w miejscu docelowym.
-- Udziały SMB podłącza bezpośrednio system, więc bez pamięci podręcznej xDrives. W Linuksie nie są dostępne.
-- W GNOME ikona w zasobniku wymaga rozszerzenia AppIndicator. Bez niego okno otwiera ponowne uruchomienie programu.
+## Features
 
-## Budowanie
+- **Saving doesn't wait for the network.** Files are written to your disk first and uploaded in the background. After a crash or a lost connection, the upload resumes.
+- **Fast reading.** Data is fetched ahead and kept in a cache whose size you set.
+- **No silent overwrites.** If a file changed in two places at once, you keep both versions.
+- **SSH in one click.** Open a terminal on an SFTP server from the app, or in Windows from the right-click menu in Explorer.
+- **Safe passwords.** They stay in Windows Credential Manager, the macOS keychain or the Linux Secret Service (an encrypted file if there is none).
+- **Light and dark, English and Polish.** xDrives follows your system.
 
-Wymaga Rusta 1.100 (`rustup` pobierze go sam).
+## Good to know
 
-**Windows** (Visual Studio Build Tools): powstaje `target\release\xdrives.exe`.
+- **Cloud drives** (Google Drive, OneDrive, Dropbox) need your own client ID. The form shows where to create one.
+- **macOS:** Finder tags, labels and extended attributes are not stored on remote servers and disappear without a warning. File contents are safe.
+- **Directory symlinks** on a server act like regular folders: deleting what is inside deletes the original files.
+- **SMB shares** are mounted by the system itself, so they skip the xDrives cache. They are not available on Linux.
+- **GNOME** needs the AppIndicator extension to show the tray icon. Without it, start xDrives again to bring the window back.
 
-```powershell
-cargo build --release -p xdrives
-```
+## How it works
 
-**macOS** (Xcode): powstaje `target/xDrives.app`.
+On Windows and macOS, xDrives runs a small SMB 3.1.1 server that only your computer can reach, protected by a random password. The network client built into the system mounts it as a drive. On Linux, drives use FUSE.
 
-```sh
-./macos.sh
-```
+## Building
 
-**Linux**: powstaje `target/release/xdrives`.
+You need Rust 1.100, which `rustup` downloads by itself.
+
+| System | Also needed | Command | Result |
+|---|---|---|---|
+| Windows | Visual Studio Build Tools | `cargo build --release -p xdrives` | `target\release\xdrives.exe` |
+| macOS | Xcode | `./macos.sh` | `target/xDrives.app` |
+| Linux | packages below | `cargo build --release -p xdrives` | `target/release/xdrives` |
 
 ```sh
 sudo apt install clang pkg-config fuse3 libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig-dev
-cargo build --release -p xdrives
 ```
 
-Katalogi: `crates/core` (protokoły, cache, serwer SMB), `crates/app` (okno w GPUI). Zmienna `XDRIVES_DATA` przenosi dane programu w inne miejsce, np. na czas testów.
+`crates/core` holds the protocols, cache and SMB server; `crates/app` is the window, built with GPUI. Set `XDRIVES_DATA` to keep the app's data elsewhere, for example while testing.
+
+## License
+
+[MIT](LICENSE)

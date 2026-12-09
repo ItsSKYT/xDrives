@@ -2,12 +2,13 @@
 # Buduje target/xDrives.app. Uruchamiać na Macu: ./macos.sh
 set -e
 cd "$(dirname "$0")"
-cargo build --release -p xdrives
+# TARGET pozwala zbudować wersję dla Intela na Apple Silicon i odwrotnie.
+cargo build --release -p xdrives ${TARGET:+--target "$TARGET"}
 APP=target/xDrives.app
 VER=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp target/release/xdrives "$APP/Contents/MacOS/xdrives"
+cp "target/${TARGET:+$TARGET/}release/xdrives" "$APP/Contents/MacOS/xdrives"
 cp crates/app/assets/icon.icns "$APP/Contents/Resources/icon.icns"
 cat > "$APP/Contents/Info.plist" <<P
 <?xml version="1.0" encoding="UTF-8"?>

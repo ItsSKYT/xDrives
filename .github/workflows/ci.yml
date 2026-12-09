@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  push:
+    branches: [main, gpui]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows-x64, os: windows-2025 }
+          - { name: macos-arm64, os: macos-15, target: aarch64-apple-darwin }
+          - { name: macos-x64, os: macos-15, target: x86_64-apple-darwin, cross: true }
+          # Starszy Ubuntu, żeby program działał też na starszych dystrybucjach.
+          - { name: linux-x64, os: ubuntu-22.04 }
+          - { name: linux-arm64, os: ubuntu-22.04-arm }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Rust
+        run: |
+          rustup toolchain install 1.100.0 --profile minimal
+          [ -z "${{ matrix.target }}" ] || rustup target add ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.name }}
+      - name: Pakiety Linuksa
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang pkg-config fuse3 libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig-dev
+      - name: Testy
+        if: ${{ !matrix.cross }}
+        run: cargo test -p xdrives-core --lib
+      - name: Test zamontowanego dysku
+        if: ${{ !matrix.cross }}
+        timeout-minutes: 45
+        run: tests/ci_drive.sh
+      - name: Program
+        env:
+          TARGET: ${{ matrix.target }}
+        run: ./package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    name: Wydanie
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Szkic wydania
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd dist
+          sha256sum * > ../SHA256SUMS && mv ../SHA256SUMS .
+          gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "xDrives $GITHUB_REF_NAME" --generate-notes *

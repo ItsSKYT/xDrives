@@ -1,0 +1,24 @@
+#!/bin/bash
+# Montuje katalog jako dysk i uruchamia na nim drive_test.py.
+set -u
+cd "$(dirname "$0")/.."
+cargo build --release -p xdrives-core --example mount_local || exit 1
+T=target/drive_test
+rm -rf "$T.src" "$T.cache" "$T.data"
+mkdir -p "$T.src" "$T.data"
+export XDRIVES_DATA="$PWD/$T.data"
+target/release/examples/mount_local "$T.src" X 0 600 > "$T.log" 2>&1 &
+pid=$!
+for _ in $(seq 60); do
+  dir=$(sed -n 's/^zamontowano \(.*\) w [0-9.]*[mµns]*s$/\1/p' "$T.log")
+  [ -n "$dir" ] && break
+  kill -0 $pid 2>/dev/null || break
+  sleep 1
+done
+cat "$T.log"
+[ -n "$dir" ] || { echo "dysk się nie zamontował"; kill $pid 2>/dev/null; exit 1; }
+PYTHONIOENCODING=utf-8 python tests/drive_test.py "$dir" "$T.src"
+code=$?
+kill -9 $pid
+grep -v 'Not Implemented' "$T.log" | tail -20
+exit $code

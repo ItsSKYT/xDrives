@@ -15,9 +15,6 @@ pub const FULL: u32 = 0x001F_01FF;
 /// Uprawnienia zmieniające treść pliku.
 const WRITES: u32 = 0x2 | 0x4;
 
-fn trace_path(p: &str) -> bool {
-    ["dok", "tmp", "config", "repl", "bak", ".git"].iter().any(|x| p.contains(x))
-}
 fn expand(a: u32) -> u32 {
     let mut r = a & 0x01FF_FFFF;
     if a & 0x8000_0000 != 0 {
@@ -93,6 +90,11 @@ impl Conn {
         let name = slice(m, u16at(b, 44) as usize, u16at(b, 46) as usize).ok_or(st::INVALID_PARAMETER)?;
         let full = parse_path(&auth::from_utf16(name))?;
         let (path, stream) = split_stream(&full);
+        // Strumienie alternatywne na serwerach zdalnych nie istnieją. Udajemy je tylko dla macOS,
+        // który inaczej zapisuje metadane w plikach `._nazwa`.
+        if path.contains(':') || (stream.is_some() && !cfg!(target_os = "macos")) {
+            return Err(st::NAME_NOT_FOUND);
+        }
         let stream = stream.map(str::to_string);
         let ro = vol.opt.readonly;
         tracing::trace!(
@@ -179,13 +181,6 @@ impl Conn {
         };
         // Strumień metadanych nie może wyzerować pliku, do którego należy.
         let over = matches!(action, 0 | 3) && stream.is_none();
-        if trace_path(path) {
-            tracing::warn!(
-                target: "XDTRACE",
-                "CREATE {path:?} stream {stream:?} -> {real:?} disp {disp} action {action} found {}",
-                meta.is_some()
-            );
-        }
         let admit_access = if over { access | 2 } else { access };
         sh.admit(&real, admit_access, mode, lease.as_ref().map(|l| l.0)).await?;
 
@@ -290,9 +285,6 @@ impl Conn {
         }
         self.end_notify(o);
         let last = o.share.remove(o);
-        if trace_path(&o.path()) {
-            tracing::warn!(target: "XDTRACE", "CLOSE {:?} last={last}", o.path());
-        }
         if let Some(n) = &o.node {
             o.share.vol.close(n, o.write);
         }
@@ -379,8 +371,10 @@ impl Conn {
                     n.set_size(size).map_err(|e| st::of(&e))?;
                 }
             }
-            // 15: rozszerzone atrybuty (EA) — przyjmujemy i pomijamy, tak jak strumienie.
-            14 | 15 | 16 => {}
+            14 | 16 => {}
+            // Rozszerzone atrybuty (EA).
+            15 if cfg!(target_os = "macos") => {}
+            15 => return Err(0xC000_004F),
             _ => return Err(st::NOT_SUPPORTED),
         }
         ok
@@ -391,7 +385,10 @@ impl Conn {
         let name = slice(d, 20, u32at(d, 16) as usize).ok_or(st::INVALID_PARAMETER)?;
         let full = parse_path(&auth::from_utf16(name))?;
         // Zmiana nazwy dotyczy pliku, nie strumienia metadanych.
-        let (to, _) = split_stream(&full);
+        let (to, stream) = split_stream(&full);
+        if stream.is_some() || to.contains(':') {
+            return Err(st::NAME_INVALID);
+        }
         let to = to.to_string();
         let from = o.path();
         if o.access & 0x10000 == 0 {
@@ -404,14 +401,9 @@ impl Conn {
         let target = match sh.vol.resolve(&to).await {
             Ok((p, m)) if p.to_lowercase() != from.to_lowercase() => {
                 if !replace {
-                    tracing::warn!(target: "XDTRACE", "RENAME {from:?} -> {to:?} busy=no replace=no => COLLISION");
                     return Err(st::NAME_COLLISION);
                 }
                 if m.dir || o.dir || !sh.replaceable(&p, o.fid).await {
-                    tracing::warn!(
-                        target: "XDTRACE",
-                        "RENAME {from:?} -> {to:?} replace target open without share-delete => DENIED"
-                    );
                     return Err(st::ACCESS_DENIED);
                 }
                 p
@@ -422,7 +414,6 @@ impl Conn {
             Err(e) => return Err(st::of(&e)),
         };
         if o.dir && sh.busy(&from, o.fid).await {
-            tracing::warn!(target: "XDTRACE", "RENAME DIR {from:?} busy => DENIED");
             return Err(st::ACCESS_DENIED);
         }
         // Niewysłane zmiany muszą trafić na serwer bez czekania na zamknięcie tego uchwytu.
@@ -430,9 +421,6 @@ impl Conn {
             tracing::warn!("zmiana nazwy {from} -> {target}: {e}");
             st::of(&e)
         })?;
-        if trace_path(&from) || trace_path(&target) {
-            tracing::warn!(target: "XDTRACE", "RENAME {from:?} -> {target:?} ok dir={} replace={replace}", o.dir);
-        }
         sh.renamed(&from, &target);
         Ok(())
     }

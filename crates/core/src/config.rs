@@ -151,6 +151,38 @@ impl Connection {
     pub fn root(&self) -> &str {
         self.remote_path.trim().trim_matches('/')
     }
+    /// Ścieżka lokalna (np. `S:\katalog\plik`) na katalog zdalny odpowiadający literze `letter`.
+    /// `None`, gdy ścieżka nie leży na tej literze. Windows akceptuje `/` i `\\?\`.
+    pub fn remote_for(&self, letter: char, local: &str) -> Option<String> {
+        let p = local_path(local);
+        let mut ch = p.chars();
+        if !ch.next()?.eq_ignore_ascii_case(&letter) || ch.next()? != ':' {
+            return None;
+        }
+        let mut parts: Vec<&str> = Vec::new();
+        for part in p[2..].split('\\') {
+            match part {
+                "" | "." => {}
+                ".." => drop(parts.pop()),
+                part => parts.push(part),
+            }
+        }
+        let root = self.root();
+        let mut out = String::from("/");
+        out.push_str(root);
+        if !parts.is_empty() {
+            if !root.is_empty() {
+                out.push('/');
+            }
+            // Na serwerze nazwy mogą mieć znaki, których Windows nie dopuszcza.
+            out.push_str(&crate::vfs::names::to_remote(&parts.join("/")));
+        }
+        Some(out)
+    }
+    /// To samo, ale dla litery zapisanej w konfiguracji dysku.
+    pub fn local_to_remote(&self, local: &str) -> Option<String> {
+        self.remote_for(self.letter()?, local)
+    }
     /// Krótki opis pod nazwą dysku.
     pub fn endpoint(&self) -> String {
         match self.protocol {
@@ -234,6 +266,14 @@ pub fn home() -> PathBuf {
 fn xdg(var: &str, or: &str) -> PathBuf {
     // Specyfikacja każe pomijać ścieżki względne.
     std::env::var_os(var).map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(|| home().join(or))
+}
+
+/// Ujednolica ścieżkę Windows: bez cudzysłowów i `\\?\`, ze zwykłymi ukośnikami i bez
+/// końcowych `\`, żeby dało się ją porównać z literą dysku.
+pub(crate) fn local_path(s: &str) -> String {
+    let s = s.trim().trim_matches('"').trim();
+    let s = s.strip_prefix(r"\\?\").or_else(|| s.strip_prefix("//?/")).unwrap_or(s);
+    s.replace('/', "\\").trim_end_matches('\\').to_string()
 }
 
 /// Katalog danych programu. Zmienna XDRIVES_DATA przenosi go np. na czas testów.
@@ -507,5 +547,26 @@ mod tests {
         // Linux bez pęku kluczy nie potrafi stwierdzić, że wpisu już nie ma.
         assert!(secrets(c.id).map_or(cfg!(target_os = "linux"), |x| x == Secrets::default()));
         std::fs::remove_dir_all(d).unwrap();
+    }
+    /// Ścieżka na dysku zamienia się na katalog na serwerze, również z `\\?\`, `/` i `..`.
+    #[test]
+    fn lokalna_na_zdalna() {
+        let mut c = Connection::new(Protocol::Sftp);
+        c.mount_point = "S:".into();
+        c.remote_path = "/home/seb/".into();
+        assert_eq!(c.local_to_remote(r"S:\").as_deref(), Some("/home/seb"));
+        assert_eq!(c.local_to_remote("s:").as_deref(), Some("/home/seb"));
+        assert_eq!(c.local_to_remote(r"S:\var\www").as_deref(), Some("/home/seb/var/www"));
+        assert_eq!(c.local_to_remote("S:/var/www/").as_deref(), Some("/home/seb/var/www"));
+        assert_eq!(c.local_to_remote(r"\\?\S:\a\..\b").as_deref(), Some("/home/seb/b"));
+        assert_eq!(c.local_to_remote(r#""S:\a b""#).as_deref(), Some("/home/seb/a b"));
+        assert_eq!(c.local_to_remote(r"T:\var"), None);
+        // Bez katalogu domowego, jak przy dysku całego serwera.
+        c.remote_path = String::new();
+        assert_eq!(c.local_to_remote(r"S:\").as_deref(), Some("/"));
+        assert_eq!(c.local_to_remote(r"S:\a").as_deref(), Some("/a"));
+        // Litera nadana przy podłączaniu, gdy w konfiguracji jej nie ma.
+        c.mount_point = String::new();
+        assert_eq!(c.remote_for('Q', r"Q:\a").as_deref(), Some("/a"));
     }
 }

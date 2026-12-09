@@ -4,6 +4,41 @@ use windows_sys::Win32::Storage::FileSystem::*;
 use windows_sys::Win32::System::Console::*;
 
 pub type Half = Vec<u16>;
+
+/// Katalogi podane w treści polecenia cmd/PowerShell. Hook powłoki uruchamia program
+/// zanim zdąży zmienić katalog, więc szukamy też w `%CMDCMDLINE%`.
+pub(super) fn paths_from_cmdline(cmd: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let lower = cmd.to_ascii_lowercase();
+    for key in ["pushd ", "cd /d ", "cd /d", "set-location "] {
+        if let Some(idx) = lower.find(key) {
+            let rest = cmd[idx + key.len()..].trim_start();
+            out.push(unquote(rest.trim_start_matches("-literalpath ").trim_start()));
+        }
+    }
+    for (i, ch) in cmd.char_indices() {
+        if ch.is_ascii_alphabetic() && cmd.as_bytes().get(i + 1) == Some(&b':') {
+            let rest = &cmd[i..];
+            let end = rest.find(|c: char| c == '"' || c == '\'' || c.is_ascii_whitespace()).unwrap_or(rest.len());
+            let token = &rest[..end];
+            if token.len() >= 2 {
+                out.push(token.to_string());
+            }
+        }
+    }
+    out.retain(|p| !p.is_empty());
+    out
+}
+fn unquote(s: &str) -> String {
+    let s = s.trim();
+    if let Some(stripped) = s.strip_prefix('"') {
+        stripped.split('"').next().unwrap_or(stripped).to_string()
+    } else if let Some(stripped) = s.strip_prefix('\'') {
+        stripped.split('\'').next().unwrap_or(stripped).to_string()
+    } else {
+        s.split_whitespace().next().unwrap_or(s).to_string()
+    }
+}
 #[derive(Clone, Copy)]
 pub struct Con {
     input: usize,

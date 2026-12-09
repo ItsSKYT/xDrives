@@ -41,8 +41,24 @@ mod imp {
             }
         }
     }
+    /// Zapisuje ścieżkę programu dla menu „xDrives SSH”. Biblioteka powłoki bierze ją
+    /// stamtąd, więc menu zawsze uruchamia zainstalowaną (lub obecnie uruchomioną) wersję.
+    pub fn write_exe_path() {
+        if testing() {
+            return;
+        }
+        let dir = xdrives_core::config::data_dir().join("shell-hook");
+        if std::fs::create_dir_all(&dir).is_err() {
+            return;
+        }
+        if let Ok(p) = std::env::current_exe() {
+            let _ = std::fs::write(dir.join("exe.path"), p.to_string_lossy().as_bytes());
+        }
+    }
     /// Wpisuje program do menu systemu.
-    pub fn install() {}
+    pub fn install() {
+        write_exe_path();
+    }
     /// Otwiera dysk w menedżerze plików.
     pub fn open(place: &str) {
         run(Command::new("explorer.exe").arg(format!("{place}\\")));
@@ -93,6 +109,7 @@ mod imp {
         }
     }
     pub fn install() {}
+    pub fn write_exe_path() {}
     pub fn open(place: &str) {
         run(Command::new("/usr/bin/open").arg(place));
     }
@@ -169,6 +186,7 @@ mod imp {
             put(&d.join("applications/xdrives.desktop"), s.as_bytes());
         }
     }
+    pub fn write_exe_path() {}
     pub fn open(place: &str) {
         run(Command::new("xdg-open").arg(place));
     }

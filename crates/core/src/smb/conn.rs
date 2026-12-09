@@ -639,7 +639,6 @@ impl Conn {
         let p = slice(m, u16at(m, 64 + 4) as usize, u16at(m, 64 + 6) as usize).ok_or(st::INVALID_PARAMETER)?;
         let p = auth::from_utf16(p);
         let name = p.rsplit('\\').next().unwrap_or("");
-        tracing::warn!(target: "XDTRACE", "TREE {p:?} name {name:?}");
         let id = self.next.fetch_add(1, SeqCst) as u32;
         let (ty, sh) = if name.eq_ignore_ascii_case("IPC$") {
             (2u8, None)
@@ -744,8 +743,7 @@ impl Conn {
         for i in 0..u16at(m, 66) as usize {
             let e = 88 + i * 24;
             let (a, len, f) = (u64at(m, e), u64at(m, e + 8), u32at(m, e + 16));
-            // Długość 0 lub 0xFFFF…FF oznacza „do końca pliku”.
-            let b = if len == 0 || len == u64::MAX { u64::MAX } else { a.saturating_add(len) };
+            let b = a.saturating_add(len);
             if f & 4 != 0 {
                 if !o.share.unlock(o, a, b) {
                     return Err(st::RANGE_NOT_LOCKED);

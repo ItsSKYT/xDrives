@@ -367,9 +367,6 @@ impl Volume {
             (s.gen, src, s.rlen, r.iter().collect::<Vec<_>>())
         };
         let up = async {
-            if ["dok", "tmp", "config", "repl", "bak"].iter().any(|x| rp.contains(x)) {
-                tracing::warn!(target: "XDTRACE", "UPLOAD {rp:?} patch={patch} size={}", src.size);
-            }
             if patch {
                 self.be.patch(&rp, &src, keep, &ranges).await
             } else {

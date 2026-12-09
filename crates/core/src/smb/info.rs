@@ -221,13 +221,12 @@ impl Conn {
             }
             4 => (w.u32(7).u32(0x20).0, false),
             5 => {
-                // Zachowuje wielkość liter, Unicode, nazwane strumienie i EA.
-                // Bez strumieni macOS zapisuje metadane w plikach `._nazwa`.
-                let f = 0x2
-                    | 0x4
-                    | 0x0004_0000
-                    | 0x0080_0000
-                    | if sh.vol.opt.readonly { 0x8_0000 } else { 0 };
+                // Zachowuje wielkość liter, Unicode; opcjonalnie tylko do odczytu.
+                let mut f = 0x2 | 0x4 | if sh.vol.opt.readonly { 0x8_0000 } else { 0 };
+                if cfg!(target_os = "macos") {
+                    // Nazwane strumienie i EA: bez nich macOS zapisuje metadane w plikach `._nazwa`.
+                    f |= 0x0004_0000 | 0x0080_0000;
+                }
                 let n = utf16("NTFS");
                 (w.u32(f).u32(255).u32(n.len() as u32).raw(&n).0, true)
             }

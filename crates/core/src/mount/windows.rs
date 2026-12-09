@@ -1,5 +1,5 @@
 //! Przypinanie udziałów do liter dysków klientem sieciowym wbudowanym w Windows.
-use crate::config::Connection;
+use crate::config::{Connection, Protocol};
 use crate::vfs::Volume;
 use crate::{smb, Error, Result};
 use std::sync::Arc;
@@ -133,6 +133,51 @@ fn remote_of(letter: char) -> Option<String> {
     let e = unsafe { WNetGetConnectionW(l.as_ptr(), b.as_mut_ptr(), &mut n) };
     (e == 0).then(|| String::from_utf16_lossy(&b).trim_end_matches('\0').to_string())
 }
+/// Czy litera należy do dysku podłączonego przez xDrives, a nie do zwykłego dysku,
+/// któremu po restarcie przypadła ta sama litera.
+pub fn ours(letter: char) -> bool {
+    remote_of(letter).is_some_and(|r| r.starts_with("\\\\127.0.0.1") && r.ends_with(SUFFIX))
+}
+/// Katalog z plikami dla powłoki (menu „xDrives SSH”).
+fn hook_dir() -> std::path::PathBuf {
+    crate::config::data_dir().join("shell-hook")
+}
+/// Zapisuje mapę litery: menu powłoki pokazuje się tylko na naszych dyskach, a program
+/// wie z niej, do którego połączenia należy ścieżka.
+fn write_hook_map(letter: char, c: &Connection) {
+    let dir = hook_dir().join("maps");
+    if std::fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    let m = serde_json::json!({
+        "id": c.id,
+        "name": c.name,
+        "host": c.host(),
+        "port": c.port,
+        "username": c.user(),
+        "remote_path": c.remote_path,
+        "mount_point": format!("{letter}:"),
+        "root": format!("{letter}:"),
+    });
+    let _ = std::fs::write(dir.join(format!("{letter}.json")), m.to_string());
+}
+fn remove_hook_map(letter: char) {
+    let _ = std::fs::remove_file(hook_dir().join("maps").join(format!("{letter}.json")));
+}
+/// Dla `--ssh-here`: połączenie i katalog zdalny odpowiadający ścieżce na dysku.
+pub fn mount_at(path: &str) -> Option<(Connection, String)> {
+    let p = crate::config::local_path(path);
+    let letter = p.chars().next().filter(char::is_ascii_alphabetic)?.to_ascii_uppercase();
+    if p.chars().nth(1) != Some(':') || !ours(letter) {
+        return None;
+    }
+    let text = std::fs::read_to_string(hook_dir().join("maps").join(format!("{letter}.json"))).ok()?;
+    let m: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let id = m.get("id")?.as_str()?.parse::<uuid::Uuid>().ok()?;
+    let c = crate::config::load().ok()?.connections.into_iter().find(|c| c.id == id)?;
+    let remote = c.remote_for(letter, path)?;
+    Some((c, remote))
+}
 /// Usuwa litery pozostałe po przerwanym działaniu programu.
 pub fn clean_stale() {
     for c in 'D'..='Z' {
@@ -140,6 +185,7 @@ pub fn clean_stale() {
             tracing::info!("usuwam pozostałość {c}: {r}");
             disconnect(c);
             set_label(&r, None);
+            remove_hook_map(c);
         }
         restore_icon(c);
     }
@@ -297,6 +343,10 @@ impl Host {
             self.release(&h);
             return Err(e);
         }
+        // Menu „xDrives SSH” ma się pokazywać tylko tam, gdzie naprawdę jest powłoka.
+        if c.protocol == Protocol::Sftp {
+            write_hook_map(letter, c);
+        }
         Ok(h)
     }
     pub async fn detach(&self, h: &Handle) {
@@ -308,6 +358,7 @@ impl Host {
             }
             set_label(&unc, None);
             restore_icon(letter);
+            remove_hook_map(letter);
         })
         .await;
     }

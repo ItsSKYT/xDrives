@@ -94,7 +94,12 @@ fn hash(p: &str) -> u64 {
     p.hash(&mut h);
     h.finish()
 }
+/// Numer pliku. Liczymy go ze ścieżki, więc po zmianie nazwy byłby inny. Klient macOS uznaje
+/// wtedy plik za podmieniony i zgłasza jego brak; zero każe mu nie polegać na numerach.
 pub fn file_id(p: &str) -> u64 {
+    if cfg!(target_os = "macos") {
+        return 0;
+    }
     hash(&k(p)).max(1)
 }
 

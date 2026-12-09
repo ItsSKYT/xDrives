@@ -60,8 +60,14 @@ fn note(n: Note) {
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let has = |x: &str| a.iter().any(|y| y == x);
+    if let Some(i) = a.iter().position(|x| x == "--ssh-here") {
+        let p = a.get(i + 1).filter(|p| !p.starts_with('-')).map(String::as_str);
+        log_to_file();
+        std::process::exit(console::here(p));
+    }
     if let [f, id, ..] = &a[..] {
         if f == "--ssh" {
+            log_to_file();
             return console::run(id);
         }
     }

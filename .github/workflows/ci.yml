@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, gpui]
+    branches: [main]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
@@ -49,11 +49,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y clang pkg-config fuse3 libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig-dev
+      # Na tagu bez testów: ten sam kod przeszedł je już na main.
       - name: Testy
-        if: ${{ !matrix.cross }}
+        if: ${{ !matrix.cross && !startsWith(github.ref, 'refs/tags/') }}
         run: cargo test -p xdrives-core --lib
       - name: Test zamontowanego dysku
-        if: ${{ !matrix.cross }}
+        if: ${{ !matrix.cross && !startsWith(github.ref, 'refs/tags/') }}
         timeout-minutes: 45
         run: tests/ci_drive.sh
       - name: Program

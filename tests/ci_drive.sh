@@ -23,4 +23,8 @@ kill -9 $pid
 wait $pid 2>/dev/null
 grep -v 'Not Implemented' "$T.log" | tail -20
 PYTHONIOENCODING=utf-8 python tests/crash_test.py target/release/examples/mount_local target || code=1
+# Po zabitym programie w Linuksie zostaje martwy punkt montowania, na którym wywraca się zapis pamięci CI.
+if [ "$(uname)" = Linux ]; then
+  findmnt -rno TARGET,FSTYPE | awk -v p="$PWD/target/" 'index($1,p)==1 && $2 ~ /^fuse/ {print $1}' | while read -r m; do fusermount3 -uz "$m"; done
+fi
 exit $code

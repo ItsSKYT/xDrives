@@ -534,6 +534,7 @@ impl Volume {
     }
     pub async fn remove_file(&self, p: &str) -> Result<()> {
         self.check_rw()?;
+        let tr = ["dok", "tmp", "config", "repl", "bak", ".git"].iter().any(|x| p.contains(x));
         let node = self.node(p);
         let mut on_server = true;
         if let Some(n) = &node {
@@ -572,6 +573,9 @@ impl Volume {
         }
         self.edit_dir(parent(p), |d| d.del(name(p)));
         self.emit(p, Act::Removed, false);
+        if tr {
+            tracing::warn!(target: "XDTRACE", "VFS REMOVE {p:?} on_server={on_server}");
+        }
         Ok(())
     }
     pub async fn rename(&self, from: &str, to: &str, dir: bool, replace: bool) -> Result<()> {
@@ -579,6 +583,7 @@ impl Volume {
         if from == to {
             return Ok(());
         }
+        let tr = ["dok", "tmp", "config", "repl", "bak", ".git"].iter().any(|x| from.contains(x) || to.contains(x));
         let _g = self.ops.lock().await;
         let mut local_only = false;
         if dir {
@@ -658,6 +663,9 @@ impl Volume {
         } else {
             self.emit(from, Act::Removed, dir);
             self.emit(to, Act::Added, dir);
+        }
+        if tr {
+            tracing::warn!(target: "XDTRACE", "VFS RENAME {from:?} -> {to:?} dir={dir} replace={replace} local={local_only}");
         }
         Ok(())
     }

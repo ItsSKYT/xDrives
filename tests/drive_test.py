@@ -3,9 +3,10 @@
 Uzycie: python drive_test.py X: [katalog_na_serwerze]   (poza Windows zamiast X: katalog dysku)
 Jesli podano katalog na serwerze, po tescie sprawdzane jest, ze dane tam dotarly.
 """
-import ctypes, hashlib, mmap, os, random, shutil, subprocess, sys, tempfile, threading, time
+import ctypes, hashlib, mmap, os, random, shutil, subprocess, sys, tempfile, threading, time, unicodedata
 
 WIN = os.name == "nt"
+MAC = sys.platform == "darwin"
 root = sys.argv[1].rstrip("\\/") + os.sep
 server = sys.argv[2] if len(sys.argv) > 2 else None
 base = os.path.join(root, "xd_test")
@@ -154,7 +155,20 @@ def _():
         assert "dwu:kropek?.txt" in os.listdir(base)
     else:
         assert open(j("zażółć GĘŚLĄ jaźń.TXT")).read() == "ok"
-    assert "Zażółć gęślą jaźń.txt" in os.listdir(base)
+    # macOS podaje nazwy w rozkładzie NFD (UTF-8-MAC), a literały w teście są w NFC.
+    assert any(unicodedata.normalize("NFC", n) == unicodedata.normalize("NFC", "Zażółć gęślą jaźń.txt")
+               for n in os.listdir(base))
+
+
+@step("macOS: metadane bez plikow ._ (ADS)", MAC)
+def _():
+    p = j("ads.bin")
+    open(p, "wb").write(b"x")
+    r = subprocess.run(["xattr", "-w", "com.apple.FinderInfo", "0" * 32, p], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr[:300]
+    time.sleep(0.5)
+    junk = [n for n in os.listdir(base) if n.startswith("._")]
+    assert not junk, junk
 
 
 @step("bledy: brak pliku, kolizja, niepusty katalog")
@@ -203,7 +217,9 @@ def _():
         msvcrt.locking(b.fileno(), msvcrt.LK_NBLCK, 10)
 
 
-@step("blokady pliku (flock)", not WIN)
+# macOS smbfs nie przekazuje flock do serwera SMB (blokady są lokalne), więc ten
+# mechanizm sprawdzamy tylko na Linuxie, gdzie dysk jest montowany przez FUSE.
+@step("blokady pliku (flock)", not WIN and not MAC)
 def _():
     import fcntl
     with open(j("lock.bin"), "wb") as a, open(j("lock.bin"), "rb") as b:

@@ -3,7 +3,7 @@ use super::*;
 use crate::Error;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub struct LocalBackend {
     root: PathBuf,
@@ -32,6 +32,18 @@ impl LocalBackend {
 fn meta(m: &std::fs::Metadata) -> Meta {
     let d = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).unwrap_or_default();
     Meta { dir: m.is_dir(), size: if m.is_dir() { 0 } else { m.len() }, mtime: from_unix(d.as_secs() as i64, d.subsec_nanos()) }
+}
+fn systime(t: FileTime) -> SystemTime {
+    let secs = to_unix(t).max(0) as u64;
+    let nanos = ((t % 10_000_000) * 100).min(999_999_999) as u32;
+    UNIX_EPOCH + Duration::new(secs, nanos)
+}
+/// Ustawia czas modyfikacji, jeśli program go podał.
+fn stamp(f: &std::fs::File, t: FileTime) -> std::io::Result<()> {
+    if t == 0 {
+        return Ok(());
+    }
+    f.set_modified(systime(t))
 }
 #[async_trait]
 impl Backend for LocalBackend {
@@ -72,6 +84,7 @@ impl Backend for LocalBackend {
             o += b.len() as u64;
             (s.progress)(b.len() as u64);
         }
+        stamp(&f, s.mtime)?;
         drop(f);
         self.stat(p).await
     }
@@ -86,6 +99,7 @@ impl Backend for LocalBackend {
             (s.progress)(b - a);
         }
         f.set_len(s.size)?;
+        stamp(&f, s.mtime)?;
         drop(f);
         self.stat(p).await
     }
@@ -107,6 +121,12 @@ impl Backend for LocalBackend {
             return Err(Error::Exists(b.into()));
         }
         Ok(std::fs::rename(self.p(a), self.p(b))?)
+    }
+    async fn set_mtime(&self, p: &str, t: FileTime) -> Result<()> {
+        self.lag().await?;
+        let f = std::fs::OpenOptions::new().write(true).open(self.p(p))?;
+        stamp(&f, t)?;
+        Ok(())
     }
     async fn space(&self) -> Result<Option<(u64, u64)>> {
         Ok(Some((1 << 40, 1 << 39)))

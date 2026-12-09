@@ -20,5 +20,6 @@ cat "$T.log"
 PYTHONIOENCODING=utf-8 python tests/drive_test.py "$dir" "$T.src"
 code=$?
 kill -9 $pid
+grep -a 'XDTRACE' "$T.log" | tail -200
 grep -v 'Not Implemented' "$T.log" | tail -20
 exit $code

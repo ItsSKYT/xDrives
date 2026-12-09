@@ -639,6 +639,7 @@ impl Conn {
         let p = slice(m, u16at(m, 64 + 4) as usize, u16at(m, 64 + 6) as usize).ok_or(st::INVALID_PARAMETER)?;
         let p = auth::from_utf16(p);
         let name = p.rsplit('\\').next().unwrap_or("");
+        tracing::warn!(target: "XDTRACE", "TREE {p:?} name {name:?}");
         let id = self.next.fetch_add(1, SeqCst) as u32;
         let (ty, sh) = if name.eq_ignore_ascii_case("IPC$") {
             (2u8, None)
@@ -681,6 +682,15 @@ impl Conn {
 
     async fn read(&self, o: &Open, m: &[u8]) -> Res {
         let (len, off, min) = (u32at(m, 68), u64at(m, 72), u32at(m, 96));
+        // Strumienie metadanych Apple są zawsze puste.
+        if o.stream {
+            if len == 0 {
+                let mut b = vec![17, 0, 80, 0];
+                b.resize(16, 0);
+                return Ok(b);
+            }
+            return Err(st::END_OF_FILE);
+        }
         let n = o.node.as_ref().ok_or(st::INVALID_DEVICE_REQUEST)?;
         if o.access & 0x21 == 0 {
             return Err(st::ACCESS_DENIED);
@@ -707,10 +717,15 @@ impl Conn {
     }
     async fn write(&self, o: &Open, m: &[u8]) -> Res {
         let (at, len, off) = (u16at(m, 66) as usize, u32at(m, 68), u64at(m, 72));
-        let n = o.node.as_ref().ok_or(st::INVALID_DEVICE_REQUEST)?;
         if !o.write {
             return Err(st::ACCESS_DENIED);
         }
+        // Zapis do strumienia metadanych: przyjmujemy, ale nic nie przechowujemy.
+        if o.stream {
+            slice(m, at, len as usize).ok_or(st::INVALID_PARAMETER)?;
+            return Ok(W::default().u16(17).u16(0).u32(len).u32(0).u32(0).u8(0).0);
+        }
+        let n = o.node.as_ref().ok_or(st::INVALID_DEVICE_REQUEST)?;
         let d = slice(m, at, len as usize).ok_or(st::INVALID_PARAMETER)?;
         if off.checked_add(len as u64).is_none_or(|e| e > i64::MAX as u64) {
             return Err(st::INVALID_PARAMETER);
@@ -729,7 +744,8 @@ impl Conn {
         for i in 0..u16at(m, 66) as usize {
             let e = 88 + i * 24;
             let (a, len, f) = (u64at(m, e), u64at(m, e + 8), u32at(m, e + 16));
-            let b = a.saturating_add(len);
+            // Długość 0 lub 0xFFFF…FF oznacza „do końca pliku”.
+            let b = if len == 0 || len == u64::MAX { u64::MAX } else { a.saturating_add(len) };
             if f & 4 != 0 {
                 if !o.share.unlock(o, a, b) {
                     return Err(st::RANGE_NOT_LOCKED);

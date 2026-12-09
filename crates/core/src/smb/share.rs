@@ -20,6 +20,8 @@ pub struct Open {
     pub share: Arc<Share>,
     pub path: Mutex<String>,
     pub dir: bool,
+    /// Uchwyt strumienia danych (ADS), np. `plik:AFP_AfpInfo:$DATA`.
+    pub stream: bool,
     pub access: u32,
     pub mode: u32,
     pub node: Option<Arc<Node>>,
@@ -221,6 +223,26 @@ impl Share {
     pub fn is_delete(&self, path: &str) -> bool {
         self.t.lock().get(&k(path)).is_some_and(|p| p.delete)
     }
+    /// Czy wolno zastąpić plik przez zmianę nazwy. Windows pozwala na to, gdy wszystkie
+    /// otwarcia celu udostępniają kasowanie (FILE_SHARE_DELETE); macOS zamyka je tuż potem.
+    pub async fn replaceable(&self, path: &str, me: u64) -> bool {
+        let p = k(path);
+        let blocked = || {
+            let t = self.t.lock();
+            t.get(&p).is_some_and(|ps| ps.opens.iter().any(|o| o.fid != me && !o.dir && o.mode & 4 == 0))
+        };
+        if !blocked() {
+            return true;
+        }
+        self.break_where(&p, |l| l.state & L_HANDLE != 0, |s| s & !L_HANDLE).await;
+        for _ in 0..40 {
+            if !blocked() {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        false
+    }
     /// Czy są otwarte pliki pod ścieżką (poza uchwytem `me`).
     pub async fn busy(&self, path: &str, me: u64) -> bool {
         let p = k(path);
@@ -246,6 +268,15 @@ impl Share {
     pub fn renamed(&self, from: &str, to: &str) {
         let (f, d) = (k(from), k(to));
         let mut t = self.t.lock();
+        // Zastąpiony cel właśnie przestał istnieć. Jego uchwyty nie mogą już skasować
+        // nowego pliku ani zostawić nazwy w stanie „do usunięcia”.
+        if d != f {
+            if let Some(old) = t.remove(&d) {
+                for o in &old.opens {
+                    o.delete_on_close.store(false, SeqCst);
+                }
+            }
+        }
         let keys: Vec<String> = t.keys().filter(|x| names::under(x, &f)).cloned().collect();
         for x in keys {
             let Some(ps) = t.remove(&x) else { continue };

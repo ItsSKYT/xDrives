@@ -25,6 +25,7 @@ W Windows i macOS w programie pracuje mały serwer SMB 3.1.1, dostępny tylko na
 
 ## Na co uważać
 
+- macOS: serwery zdalne nie przechowują metadanych Findera (tagów, etykiet, rozszerzonych atrybutów), więc na dysku znikają one bez ostrzeżenia. Treść plików jest bezpieczna.
 - Dowiązania do katalogów na serwerze zachowują się jak zwykłe katalogi: usunięcie ich zawartości usuwa pliki w miejscu docelowym.
 - Udziały SMB podłącza bezpośrednio system, więc bez pamięci podręcznej xDrives. W Linuksie nie są dostępne.
 - W GNOME ikona w zasobniku wymaga rozszerzenia AppIndicator. Bez niego okno otwiera ponowne uruchomienie programu.

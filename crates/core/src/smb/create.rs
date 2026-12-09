@@ -182,7 +182,10 @@ impl Conn {
         // Strumień metadanych nie może wyzerować pliku, do którego należy.
         let over = matches!(action, 0 | 3) && stream.is_none();
         let admit_access = if over { access | 2 } else { access };
-        sh.admit(&real, admit_access, mode, lease.as_ref().map(|l| l.0)).await?;
+        // Strumień to osobny byt: jego tryb współdzielenia nie dotyczy samego pliku.
+        if stream.is_none() {
+            sh.admit(&real, admit_access, mode, lease.as_ref().map(|l| l.0)).await?;
+        }
 
         let dir = stream.is_none() && meta.map_or(opts & DIR_FILE != 0, |m| m.dir);
         let write = !dir && (access & WRITES != 0 || over);

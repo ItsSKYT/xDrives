@@ -151,7 +151,7 @@ impl Share {
         let real = |a: u32| a & (R | W | D) != 0;
         ps.opens
             .iter()
-            .filter(|o| real(o.access) && real(access) && (bad(access, o.mode) || bad(o.access, mode)))
+            .filter(|o| !o.stream && real(o.access) && real(access) && (bad(access, o.mode) || bad(o.access, mode)))
             .cloned()
             .collect()
     }
@@ -234,7 +234,7 @@ impl Share {
         let p = k(path);
         let blocked = || {
             let t = self.t.lock();
-            t.get(&p).is_some_and(|ps| ps.opens.iter().any(|o| o.fid != me && !o.dir && o.mode & 4 == 0))
+            t.get(&p).is_some_and(|ps| ps.opens.iter().any(|o| o.fid != me && !o.dir && !o.stream && o.mode & 4 == 0))
         };
         if !blocked() {
             return true;
@@ -253,7 +253,7 @@ impl Share {
         let p = k(path);
         let check = || {
             let t = self.t.lock();
-            t.iter().any(|(x, s)| names::under(x, &p) && s.opens.iter().any(|o| o.fid != me && !o.dir))
+            t.iter().any(|(x, s)| names::under(x, &p) && s.opens.iter().any(|o| o.fid != me && !o.dir && !o.stream))
         };
         if !check() {
             return false;
@@ -304,7 +304,7 @@ impl Share {
         let mut t = self.t.lock();
         let ps = t.entry(k(&o.path())).or_default();
         let others: Vec<&Arc<Open>> =
-            ps.opens.iter().filter(|x| x.fid != o.fid && x.key != Some(key) && x.access & 0x27 != 0).collect();
+            ps.opens.iter().filter(|x| x.fid != o.fid && !x.stream && x.key != Some(key) && x.access & 0x27 != 0).collect();
         let allowed = if others.is_empty() {
             want & 7
         } else if !o.write && others.iter().all(|x| !x.write) {

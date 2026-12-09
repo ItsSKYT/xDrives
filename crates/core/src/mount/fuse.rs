@@ -96,7 +96,8 @@ impl Table {
 }
 
 enum Fh {
-    File(Arc<Node>, bool),
+    /// Plik, czy do zapisu, numer i-węzła.
+    File(Arc<Node>, bool, u64),
     Dir(u64, Vec<Entry>),
 }
 struct In {
@@ -144,12 +145,12 @@ impl In {
     }
     fn file(&self, fh: u64) -> R<(Arc<Node>, bool)> {
         match self.fhs.lock().get(&fh).map(|f| f.clone()).as_deref() {
-            Some(Fh::File(n, w)) => Ok((n.clone(), *w)),
+            Some(Fh::File(n, w, _)) => Ok((n.clone(), *w)),
             _ => Err(libc::EBADF),
         }
     }
     fn is_open(&self, p: &str) -> bool {
-        self.fhs.lock().values().any(|f| matches!(&**f, Fh::File(n, _) if n.path() == p))
+        self.fhs.lock().values().any(|f| matches!(&**f, Fh::File(n, ..) if n.path() == p))
     }
     fn attr(&self, ino: u64, m: &Meta) -> FileAttr {
         let t = if m.mtime == 0 { self.born } else { to_sys(m.mtime) };
@@ -184,7 +185,15 @@ impl In {
         Ok(self.attr(i, &m))
     }
     async fn getattr(&self, ino: u64, fh: Option<u64>) -> R<FileAttr> {
-        if let Some((n, _)) = fh.and_then(|f| self.file(f).ok()) {
+        // Jądro nie zawsze podaje uchwyt, a otwarty plik może już nie mieć nazwy.
+        let open = || {
+            let g = self.fhs.lock();
+            g.values().find_map(|f| match &**f {
+                Fh::File(n, w, i) if *i == ino => Some((n.clone(), *w)),
+                _ => None,
+            })
+        };
+        if let Some((n, _)) = fh.and_then(|f| self.file(f).ok()).or_else(open) {
             let (size, mtime) = n.size_mtime();
             return Ok(self.attr(ino, &Meta { dir: false, size, mtime }));
         }
@@ -226,6 +235,8 @@ impl In {
     /// Kasuje naprawdę plik, który czekał na zamknięcie.
     async fn purge(&self, p: &str) -> R<()> {
         if self.gone.lock().remove(p) {
+            // Numer i-węzła należy do kasowanego pliku; nowy pod tą nazwą dostanie własny.
+            self.t.lock().drop_path(p);
             e(self.vol.remove_file(p).await)?;
         }
         Ok(())
@@ -238,7 +249,7 @@ impl In {
         }
         let write = flags & libc::O_ACCMODE != libc::O_RDONLY;
         let n = e(self.vol.open_node(&p, m, write))?;
-        Ok(self.fh(Fh::File(n, write)))
+        Ok(self.fh(Fh::File(n, write, ino)))
     }
     async fn create(&self, p: &str, flags: i32) -> R<(FileAttr, u64)> {
         let _g = self.ops.lock().await;
@@ -261,11 +272,11 @@ impl In {
         };
         let (size, mtime) = n.size_mtime();
         let i = self.t.lock().ino(p, 1);
-        Ok((self.attr(i, &Meta { dir: false, size, mtime }), self.fh(Fh::File(n, true))))
+        Ok((self.attr(i, &Meta { dir: false, size, mtime }), self.fh(Fh::File(n, true, i))))
     }
     async fn release(&self, fh: u64) -> R<()> {
         let Some(f) = self.fhs.lock().remove(&fh) else { return Ok(()) };
-        if let Fh::File(n, w) = &*f {
+        if let Fh::File(n, w, _) = &*f {
             self.vol.close(n, *w);
             let p = n.path();
             if self.gone.lock().contains(&p) && !self.is_open(&p) {
@@ -273,7 +284,6 @@ impl In {
                 // W międzyczasie ktoś mógł go znów otworzyć.
                 if !self.is_open(&p) {
                     self.purge(&p).await?;
-                    self.t.lock().drop_path(&p);
                 }
             }
         }
@@ -487,8 +497,12 @@ impl Filesystem for Fs {
         let r = self.0.file(fh).and_then(|(n, w)| if w { e(n.write(off as u64, data)) } else { Err(libc::EBADF) });
         reply!(r, o, |()| o.written(data.len() as u32))
     }
-    fn flush(&mut self, _: &Request<'_>, _ino: u64, _fh: u64, _lock: u64, o: ReplyEmpty) {
-        o.ok();
+    fn flush(&mut self, _: &Request<'_>, _ino: u64, fh: u64, _lock: u64, o: ReplyEmpty) {
+        // `close` programu nie czeka na `release`, więc stan pliku utrwalamy już tutaj.
+        match self.0.file(fh).and_then(|(n, w)| if w { e(n.checkpoint()) } else { Ok(()) }) {
+            Ok(()) => o.ok(),
+            Err(c) => o.error(c),
+        }
     }
     fn fsync(&mut self, _: &Request<'_>, _ino: u64, fh: u64, _data: bool, o: ReplyEmpty) {
         let f = self.0.file(fh);

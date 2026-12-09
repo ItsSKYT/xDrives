@@ -51,7 +51,8 @@ fn connect_retrying(letter: char, unc: &str, user: &str, pass: &str, port: Optio
     loop {
         match try_connect(Some(letter), unc, user, pass, port) {
             0 => return Ok(()),
-            51 | 53 | 54 | 55 | 59 | 64 | 67 | 121 | 1203 | 1231 if port.is_some() && std::time::Instant::now() < end => {
+            // 1219: po awarii Windows jeszcze chwilę pamięta starą sesję.
+            51 | 53 | 54 | 55 | 59 | 64 | 67 | 121 | 1203 | 1219 | 1231 if port.is_some() && std::time::Instant::now() < end => {
                 std::thread::sleep(std::time::Duration::from_millis(1500));
             }
             e => return Err(explain(e, letter)),

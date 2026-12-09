@@ -91,6 +91,9 @@ impl St {
         Ok(f)
     }
     pub fn save(&mut self) -> Result<()> {
+        self.store(false)
+    }
+    fn store(&mut self, durable: bool) -> Result<()> {
         let mut dirty = self.dirty.clone();
         dirty.merge(&self.sending);
         let s = Saved {
@@ -105,7 +108,12 @@ impl St {
             user_mtime: self.user_mtime,
         };
         let tmp = self.base.with_extension("tmp");
-        std::fs::write(&tmp, serde_json::to_vec(&s)?)?;
+        let mut f = std::fs::File::create(&tmp)?;
+        std::io::Write::write_all(&mut f, &serde_json::to_vec(&s)?)?;
+        if durable {
+            f.sync_all()?;
+        }
+        drop(f);
         std::fs::rename(&tmp, self.base.with_extension("json"))?;
         self.unsaved = false;
         Ok(())
@@ -239,26 +247,41 @@ impl Node {
         }
         s.size = n;
         s.changed = true;
-        s.touch(was)
-    }
-    /// Nowy, pusty plik istniejący na razie tylko lokalnie.
-    /// Utrwala na dysku treść i stan pliku.
-    pub fn sync(&self) -> Result<()> {
-        let f = {
-            let mut s = self.s.lock();
-            if s.deleted {
-                return Ok(());
-            }
-            if s.dirty() {
-                s.save()?;
-            }
-            s.file.clone()
-        };
-        if let Some(f) = f {
-            f.sync_data()?;
+        s.touch(was)?;
+        // Po skróceniu pliku stary opis wskazywałby na nieistniejące dane.
+        if s.unsaved {
+            s.save()?;
         }
         Ok(())
     }
+    /// Zapisuje stan zmienionego pliku, żeby przetrwał nagłe zakończenie programu.
+    pub fn checkpoint(&self) -> Result<()> {
+        let mut s = self.s.lock();
+        if s.unsaved && s.dirty() {
+            s.save()?;
+        }
+        Ok(())
+    }
+    /// Utrwala na dysku treść i stan pliku, żeby przetrwały też utratę zasilania.
+    pub fn sync(&self) -> Result<()> {
+        let f = {
+            let s = self.s.lock();
+            if !s.dirty() {
+                return Ok(());
+            }
+            s.file.clone()
+        };
+        // Najpierw treść: opis nie może mówić o danych, których na dysku jeszcze nie ma.
+        if let Some(f) = f {
+            f.sync_data()?;
+        }
+        let mut s = self.s.lock();
+        if s.dirty() {
+            s.store(true)?;
+        }
+        Ok(())
+    }
+    /// Nowy, pusty plik istniejący na razie tylko lokalnie.
     pub fn mark_created(&self) -> Result<()> {
         let mut s = self.s.lock();
         s.changed = true;

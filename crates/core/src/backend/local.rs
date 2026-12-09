@@ -58,7 +58,12 @@ impl Backend for LocalBackend {
         let mut v = vec![];
         for e in std::fs::read_dir(self.p(p))? {
             let e = e?;
-            v.push(Entry { name: e.file_name().to_string_lossy().into(), meta: meta(&e.metadata()?) });
+            match e.metadata() {
+                Ok(m) => v.push(Entry { name: e.file_name().to_string_lossy().into(), meta: meta(&m) }),
+                // Plik zniknął w trakcie czytania katalogu.
+                Err(x) if x.kind() == std::io::ErrorKind::NotFound => {}
+                Err(x) => return Err(x.into()),
+            }
         }
         Ok(v)
     }

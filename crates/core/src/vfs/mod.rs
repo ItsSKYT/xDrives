@@ -73,13 +73,21 @@ pub(crate) struct DirData {
     at: Option<Instant>,
     items: HashMap<String, Meta>,
     lower: HashMap<String, String>,
+    /// Zmiany zrobione w trakcie pobierania listy z serwera, która może ich jeszcze nie znać.
+    log: Option<Vec<(String, Option<Meta>)>>,
 }
 impl DirData {
     fn put(&mut self, n: &str, m: Meta) {
+        if let Some(l) = &mut self.log {
+            l.push((n.into(), Some(m)));
+        }
         self.items.insert(n.into(), m);
         self.lower.insert(n.to_lowercase(), n.into());
     }
     fn del(&mut self, n: &str) -> Option<Meta> {
+        if let Some(l) = &mut self.log {
+            l.push((n.into(), None));
+        }
         let m = self.items.remove(n);
         let l = n.to_lowercase();
         if self.lower.get(&l).is_some_and(|x| x == n) {
@@ -108,7 +116,6 @@ impl DirData {
 pub(crate) struct Dir {
     d: Mutex<DirData>,
     load: tokio::sync::Mutex<()>,
-    gen: AtomicU64,
     refreshing: AtomicBool,
     /// Ile ms trwało ostatnie pobranie listy.
     cost: AtomicU64,
@@ -279,27 +286,29 @@ impl Volume {
     }
     async fn load_dir(&self, p: &str, d: &Dir) -> Result<()> {
         let rp = to_remote(p);
-        for attempt in 0..3 {
-            let gen = d.gen.load(SeqCst);
-            let t = Instant::now();
-            let list = match self.retry_in(120, || self.be.list(&rp)).await {
-                Ok(l) => l,
-                Err(e) => {
-                    if matches!(e, Error::NotFound(_)) && !p.is_empty() {
-                        self.dirs.lock().remove(p);
-                    }
-                    return Err(e);
-                }
-            };
-            // W trakcie pobierania listy sami coś zmieniliśmy, więc może być nieaktualna.
-            if d.gen.load(SeqCst) != gen && attempt < 2 {
-                continue;
+        d.d.lock().log = Some(vec![]);
+        // Czas ostatniej próby, bez przerw między próbami.
+        let t = Mutex::new(Instant::now());
+        let list = self
+            .retry_in(120, || {
+                *t.lock() = Instant::now();
+                self.be.list(&rp)
+            })
+            .await;
+        match list {
+            Ok(l) => {
+                d.cost.store(t.lock().elapsed().as_millis() as u64, Relaxed);
+                self.apply(p, d, l);
+                Ok(())
             }
-            d.cost.store(t.elapsed().as_millis() as u64, Relaxed);
-            self.apply(p, d, list);
-            break;
+            Err(e) => {
+                d.d.lock().log = None;
+                if matches!(e, Error::NotFound(_)) && !p.is_empty() {
+                    self.dirs.lock().remove(p);
+                }
+                Err(e)
+            }
         }
-        Ok(())
     }
     fn apply(&self, p: &str, d: &Dir, list: Vec<Entry>) {
         let mut new = DirData { at: Some(Instant::now()), ..Default::default() };
@@ -319,6 +328,12 @@ impl Volume {
         let mut ev = vec![];
         {
             let mut g = d.d.lock();
+            for (n, m) in g.log.take().unwrap_or_default() {
+                match m {
+                    Some(m) => new.put(&n, m),
+                    None => drop(new.del(&n)),
+                }
+            }
             if g.at.is_some() {
                 for (n, m) in &new.items {
                     match g.items.get(n) {
@@ -376,7 +391,6 @@ impl Volume {
     }
     fn edit_dir<R>(&self, p: &str, f: impl FnOnce(&mut DirData) -> R) -> R {
         let d = self.slot(p);
-        d.gen.fetch_add(1, SeqCst);
         let mut g = d.d.lock();
         f(&mut g)
     }
@@ -660,5 +674,133 @@ impl Volume {
             self.emit(to, Act::Added, dir);
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::backend::local::LocalBackend;
+    use std::path::Path;
+
+    struct Tmp(PathBuf);
+    impl Drop for Tmp {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    async fn volume(d: &Path, cache: &str) -> Arc<Volume> {
+        let be = Arc::new(LocalBackend::new(d.join("serwer"), Duration::ZERO, true));
+        let opt = Options { cache_dir: d.join(cache), cache_limit: 1 << 30, readonly: false, exact: false };
+        Volume::open(be, opt).await.unwrap()
+    }
+    /// Nagły koniec programu: kopia cache z tej chwili to wszystko, co po nim zostaje.
+    fn crash(d: &Path, to: &str) {
+        std::fs::create_dir_all(d.join(to)).unwrap();
+        for e in std::fs::read_dir(d.join("cache")).unwrap().flatten() {
+            std::fs::copy(e.path(), d.join(to).join(e.file_name())).unwrap();
+        }
+    }
+    fn data(n: usize, k: u8) -> Vec<u8> {
+        (0..n).map(|i| (i / 7) as u8 ^ k).collect()
+    }
+    /// Po awarii na serwer trafia cała treść plików, a nie puste pliki.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn awaria() {
+        let t = Tmp(std::env::temp_dir().join(format!("xd_awaria_{}", uuid::Uuid::new_v4().simple())));
+        let d = &t.0;
+        std::fs::create_dir_all(d.join("serwer")).unwrap();
+        std::fs::write(d.join("serwer/stary"), data(500_000, 9)).unwrap();
+        let v = volume(d, "cache").await;
+        let put = |n: &Arc<Node>, b: &[u8]| {
+            for (i, c) in b.chunks(65536).enumerate() {
+                n.write(i as u64 * 65536, c).unwrap();
+            }
+        };
+        let (a, b, c, e) = (data(3_000_000, 1), data(100_000, 2), data(700_000, 3), data(300_000, 4));
+        // Pliki nie mogą się wysłać, zanim „padnie” program.
+        let hold = v.uploads.clone().acquire_many_owned(v.uploads.available_permits() as u32).await.unwrap();
+        let closed = v.create_node("zamkniety").unwrap();
+        put(&closed, &a);
+        v.close(&closed, true);
+        let synced = v.create_node("fsync").unwrap();
+        put(&synced, &b);
+        synced.sync().unwrap();
+        // Plik wciąż zapisywany, bez zamknięcia.
+        let open = v.create_node("otwarty").unwrap();
+        put(&open, &c);
+        // Nadpisanie istniejącego pliku od zera.
+        let (p, m) = v.resolve("stary").await.unwrap();
+        let old = v.open_node(&p, m, true).unwrap();
+        old.set_size(0).unwrap();
+        put(&old, &e);
+        v.close(&old, true);
+        crash(d, "cache2");
+        v.stop().await;
+        drop(hold);
+        for f in ["zamkniety", "fsync", "otwarty"] {
+            let _ = std::fs::remove_file(d.join("serwer").join(f));
+        }
+        std::fs::write(d.join("serwer/stary"), data(500_000, 9)).unwrap();
+
+        let v = volume(d, "cache2").await;
+        for _ in 0..200 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            if v.flush_all(Duration::from_secs(10)).await == 0 {
+                break;
+            }
+        }
+        for (f, want) in [("zamkniety", &a), ("fsync", &b), ("otwarty", &c)] {
+            let got = std::fs::read(d.join("serwer").join(f)).unwrap();
+            assert!(got == *want, "{f}: {} zamiast {} B", got.len(), want.len());
+        }
+        // Nadpisany plik: nowa treść albo stara obok kopii konfliktu, nigdy pusto.
+        let all: Vec<Vec<u8>> =
+            std::fs::read_dir(d.join("serwer")).unwrap().flatten().map(|f| std::fs::read(f.path()).unwrap()).collect();
+        assert!(all.contains(&e), "zgubiona nowa treść");
+        assert!(all.iter().all(|x| !x.is_empty()), "pusty plik na serwerze");
+        v.stop().await;
+    }
+    /// Lista pobrana z serwera przed naszą zmianą nie może tej zmiany cofnąć.
+    #[tokio::test]
+    async fn stara_lista() {
+        let t = Tmp(std::env::temp_dir().join(format!("xd_lista_{}", uuid::Uuid::new_v4().simple())));
+        let d = &t.0;
+        std::fs::create_dir_all(d.join("serwer")).unwrap();
+        std::fs::write(d.join("serwer/usuwany"), b"x").unwrap();
+        let v = volume(d, "cache").await;
+        let slot = v.slot("");
+        slot.d.lock().log = Some(vec![]);
+        let list = v.be.list("").await.unwrap();
+        v.remove_file("usuwany").await.unwrap();
+        v.mkdir("nowy").await.unwrap();
+        v.apply("", &slot, list);
+        assert!(v.resolve("usuwany").await.is_err(), "wrócił skasowany plik");
+        assert!(v.resolve("nowy").await.is_ok(), "zniknął nowy katalog");
+        v.stop().await;
+    }
+    /// Utrata zasilania: opis jest, a treści brak. Serwer ma pozostać nietknięty.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn brak_tresci() {
+        let t = Tmp(std::env::temp_dir().join(format!("xd_prad_{}", uuid::Uuid::new_v4().simple())));
+        let d = &t.0;
+        std::fs::create_dir_all(d.join("serwer")).unwrap();
+        let v = volume(d, "cache").await;
+        let n = v.create_node("plik").unwrap();
+        n.write(0, &data(1000, 1)).unwrap();
+        n.checkpoint().unwrap();
+        crash(d, "cache2");
+        v.stop().await;
+        let _ = std::fs::remove_file(d.join("serwer/plik"));
+        for e in std::fs::read_dir(d.join("cache2")).unwrap().flatten() {
+            if e.path().extension().is_some_and(|x| x == "dat") {
+                std::fs::OpenOptions::new().write(true).open(e.path()).unwrap().set_len(10).unwrap();
+            }
+        }
+        let v = volume(d, "cache2").await;
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        assert!(!d.join("serwer/plik").exists());
+        assert!(std::fs::read_dir(d.join("cache2")).unwrap().count() >= 2, "cache skasowany");
+        v.stop().await;
     }
 }

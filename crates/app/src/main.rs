@@ -57,6 +57,33 @@ fn note(n: Note) {
         _ => {}
     }
 }
+#[cfg(target_os = "macos")]
+gpui::actions!(xdrives, [QuitApp, HideApp]);
+/// Menu na górnym pasku macOS. Bez niego nie działałyby Cmd+Q i Cmd+V.
+#[cfg(target_os = "macos")]
+fn menu_bar(tx: mpsc::UnboundedSender<tray::Action>, cx: &mut App) {
+    use gpui::{KeyBinding, Menu, MenuItem, OsAction};
+    use gpui_component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
+    cx.on_action(move |_: &QuitApp, _| drop(tx.unbounded_send(tray::Action::Quit)));
+    cx.on_action(|_: &HideApp, cx| cx.hide());
+    cx.bind_keys([KeyBinding::new("cmd-q", QuitApp, None), KeyBinding::new("cmd-h", HideApp, None)]);
+    cx.set_menus([
+        Menu::new("xDrives").items([
+            MenuItem::action(t("Ukryj xDrives", "Hide xDrives"), HideApp),
+            MenuItem::separator(),
+            MenuItem::action(t("Zakończ xDrives", "Quit xDrives"), QuitApp),
+        ]),
+        Menu::new(t("Edycja", "Edit")).items([
+            MenuItem::os_action(t("Cofnij", "Undo"), Undo, OsAction::Undo),
+            MenuItem::os_action(t("Ponów", "Redo"), Redo, OsAction::Redo),
+            MenuItem::separator(),
+            MenuItem::os_action(t("Wytnij", "Cut"), Cut, OsAction::Cut),
+            MenuItem::os_action(t("Kopiuj", "Copy"), Copy, OsAction::Copy),
+            MenuItem::os_action(t("Wklej", "Paste"), Paste, OsAction::Paste),
+            MenuItem::os_action(t("Zaznacz wszystko", "Select All"), SelectAll, OsAction::SelectAll),
+        ]),
+    ]);
+}
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let has = |x: &str| a.iter().any(|y| y == x);
@@ -92,6 +119,8 @@ fn main() {
     }
     sys::install();
     let (tx, mut rx) = mpsc::unbounded();
+    #[cfg(target_os = "macos")]
+    let tx2 = tx.clone();
     let (menu, end) = (m.clone(), m.clone());
     tray::start(tray::Hooks {
         menu: Box::new(move || {
@@ -119,6 +148,8 @@ fn main() {
     app.run(move |cx: &mut App| {
         gpui_component::init(cx);
         tray::attach();
+        #[cfg(target_os = "macos")]
+        menu_bar(tx2, cx);
         ui::theme::init(&m, cx);
         if !hidden {
             ui::show(&m, cx);

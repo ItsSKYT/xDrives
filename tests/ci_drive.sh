@@ -20,5 +20,7 @@ cat "$T.log"
 PYTHONIOENCODING=utf-8 python tests/drive_test.py "$dir" "$T.src"
 code=$?
 kill -9 $pid
+wait $pid 2>/dev/null
 grep -v 'Not Implemented' "$T.log" | tail -20
+PYTHONIOENCODING=utf-8 python tests/crash_test.py target/release/examples/mount_local target || code=1
 exit $code

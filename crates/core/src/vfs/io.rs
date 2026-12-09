@@ -80,6 +80,9 @@ impl Volume {
             (s.dirty(), s.path.clone(), Meta { dir: false, size: s.size, mtime: s.mtime })
         };
         if dirty {
+            if let Err(e) = n.checkpoint() {
+                tracing::error!("cache {p}: {e}");
+            }
             self.edit_dir(parent(&p), |d| d.put(name(&p), m));
             self.emit(&p, Act::Modified, false);
             if n.writers.load(SeqCst) == 0 {
@@ -482,15 +485,28 @@ impl Volume {
         let mut known = std::collections::HashSet::new();
         let files: Vec<PathBuf> = rd.flatten().map(|e| e.path()).collect();
         for p in files.iter().filter(|p| p.extension().is_some_and(|e| e == "json")) {
-            let Some(s) = std::fs::read(p).ok().and_then(|b| serde_json::from_slice::<Saved>(&b).ok()) else {
+            let Some(mut s) = std::fs::read(p).ok().and_then(|b| serde_json::from_slice::<Saved>(&b).ok()) else {
                 continue;
             };
             let dirty = s.changed || !s.dirty.is_empty();
-            let has = p.with_extension("dat").exists();
+            let dat = std::fs::metadata(p.with_extension("dat")).map(|m| m.len()).ok();
+            let has = dat.is_some();
             if (!dirty && s.remote.is_none()) || (s.size > 0 && !has) {
                 continue;
             }
             known.insert(p.with_extension(""));
+            let len = dat.unwrap_or(0);
+            if dirty && s.dirty.iter().any(|(_, b)| b > len) {
+                // Utrata zasilania: treść nie zdążyła się zapisać. Zer na serwer nie wysyłamy.
+                tracing::error!("{}: niepełne dane w cache, nie wysyłam ({})", s.path, p.display());
+                continue;
+            }
+            if dirty && len > s.size {
+                // Program przerwano w trakcie zapisu: treści jest więcej, niż mówi opis.
+                s.valid.add(s.size, len);
+                s.dirty.add(s.size, len);
+                s.size = len;
+            }
             let n = Node::with_base(p.with_extension(""), s.path.clone(), s.size, s.mtime, s.remote);
             {
                 let mut t = n.s.lock();

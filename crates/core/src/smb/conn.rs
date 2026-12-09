@@ -614,7 +614,7 @@ impl Conn {
                 self.close_open(&o).await;
                 Ok(self.close_reply(&o, u16at(m, 66) & 1 != 0))
             }
-            7 => Ok(W::default().u16(4).u16(0).0),
+            7 => self.flush(&o).await,
             8 => self.read(&o, m).await,
             9 => self.write(&o, m).await,
             10 => self.lock(&o, m).await,
@@ -713,6 +713,13 @@ impl Conn {
         b.extend([0; 8]);
         b.extend(&d);
         Ok(b)
+    }
+    async fn flush(&self, o: &Open) -> Res {
+        if let Some(n) = o.node.clone() {
+            let r = tokio::task::spawn_blocking(move || n.sync()).await;
+            r.map_err(|_| st::INVALID_DEVICE_REQUEST)?.map_err(|e| st::of(&e))?;
+        }
+        Ok(W::default().u16(4).u16(0).0)
     }
     async fn write(&self, o: &Open, m: &[u8]) -> Res {
         let (at, len, off) = (u16at(m, 66) as usize, u32at(m, 68), u64at(m, 72));

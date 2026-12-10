@@ -73,6 +73,14 @@ sudo apt install clang pkg-config fuse3 libxcb1-dev libxkbcommon-dev libxkbcommo
 
 `crates/core` holds the protocols, cache and SMB server; `crates/app` is the window, built with GPUI. Set `XDRIVES_DATA` to keep the app's data elsewhere, for example while testing.
 
+## Code signing policy
+
+The builds are not signed yet. The plan for Windows: free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+- Committer, reviewer and approver: [ItsSKYT](https://github.com/ItsSKYT).
+- Every signed build comes from this repository's public GitHub Actions workflow.
+- **Privacy:** this program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
+
 ## License
 
 [MIT](LICENSE)

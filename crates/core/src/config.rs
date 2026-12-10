@@ -223,6 +223,10 @@ pub struct Settings {
     pub autostart_app: bool,
     pub notify_on_error: bool,
     pub notify_on_mount: bool,
+    /// Sprawdzaj raz dziennie, czy jest nowa wersja.
+    pub check_updates: bool,
+    /// Wersja, której użytkownik nie chce już widzieć.
+    pub skip_version: String,
     pub default_cache_size_mb: u64,
     /// "auto", "light", "dark"
     pub theme: String,
@@ -238,6 +242,8 @@ impl Default for Settings {
             autostart_app: false,
             notify_on_error: true,
             notify_on_mount: false,
+            check_updates: true,
+            skip_version: String::new(),
             default_cache_size_mb: 4096,
             theme: "auto".into(),
             other: Default::default(),

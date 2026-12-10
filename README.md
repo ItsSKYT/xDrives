@@ -79,7 +79,7 @@ The builds are not signed yet. The plan for Windows: free code signing provided 
 
 - Committer, reviewer and approver: [ItsSKYT](https://github.com/ItsSKYT).
 - Every signed build comes from this repository's public GitHub Actions workflow.
-- **Privacy:** this program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
+- **Privacy:** this program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it, with one exception: once a day it asks GitHub whether a newer version exists. You can turn this off in Settings.
 
 ## License
 

@@ -8,6 +8,7 @@ pub mod net;
 pub mod oauth;
 pub mod smb;
 pub mod time;
+pub mod update;
 pub mod vfs;
 
 pub use error::{Error, Result};

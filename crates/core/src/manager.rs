@@ -106,6 +106,7 @@ pub struct Manager {
     /// Konfiguracji nie dało się wczytać; nie wolno jej nadpisać bez kopii.
     pub load_error: Option<String>,
     notes: Box<dyn Fn(Note) + Send + Sync>,
+    update: Mutex<Option<String>>,
 }
 
 fn name_of(c: &Connection) -> String {
@@ -136,6 +137,7 @@ impl Manager {
             settings: Mutex::new(st.settings),
             load_error,
             notes: Box::new(notes),
+            update: Default::default(),
         });
         let w = Arc::downgrade(&m);
         m.rt.spawn(async move {
@@ -147,7 +149,44 @@ impl Manager {
                 n += 1;
             }
         });
+        let w = Arc::downgrade(&m);
+        m.rt.spawn(async move {
+            // Ile minut do następnego sprawdzenia.
+            let mut wait = 0u32;
+            loop {
+                tokio::time::sleep(Duration::from_secs(if wait == 0 { 5 } else { 60 })).await;
+                wait = wait.saturating_sub(1);
+                let Some(m) = w.upgrade() else { break };
+                if wait > 0 || !m.settings().check_updates {
+                    wait = wait.max(1);
+                    continue;
+                }
+                match crate::update::check().await {
+                    Ok(v) => {
+                        *m.update.lock() = v;
+                        wait = 24 * 60;
+                    }
+                    Err(e) => {
+                        tracing::info!("nowa wersja: {e}");
+                        wait = 60;
+                    }
+                }
+            }
+        });
         Ok(m)
+    }
+    /// Nowsza wersja programu, o której warto powiedzieć.
+    pub fn new_version(&self) -> Option<String> {
+        let s = self.settings.lock();
+        self.update.lock().clone().filter(|v| s.check_updates && *v != s.skip_version)
+    }
+    /// Nie pokazuj więcej tej wersji.
+    pub fn skip_version(&self) {
+        let Some(v) = self.update.lock().clone() else { return };
+        let s = Settings { skip_version: v, ..self.settings() };
+        if let Err(e) = self.set_settings(s) {
+            tracing::error!("ustawienia: {e}");
+        }
     }
     pub fn start_auto(self: &Arc<Self>) {
         let v: Vec<_> = self.drives.lock().iter().filter(|d| d.conn.lock().autostart).map(|d| d.id).collect();

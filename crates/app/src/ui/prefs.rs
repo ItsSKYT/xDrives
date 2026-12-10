@@ -110,6 +110,8 @@ impl Render for Prefs {
         let ne = self.toggle(true, "ne", ne, s.notify_on_error, |p, v| p.s.notify_on_error = v, cx);
         let nm = t("Gdy dysk się podłączy", "When a drive connects");
         let nm = self.toggle(false, "nm", nm, s.notify_on_mount, |p, v| p.s.notify_on_mount = v, cx);
+        let nv = t("Gdy jest nowa wersja programu", "When a new version is out");
+        let nv = self.toggle(false, "nv", nv, s.check_updates, |p, v| p.s.check_updates = v, cx);
         let back = kit::tool("back", IconName::ArrowLeft, t("Wróć", "Back")).on_click(cx.listener(|_, _, _, cx| cx.emit(Close::Cancel)));
         let log = btn("log", None, t("Pokaż dziennik", "Show log")).on_click(|_, _, _| {
             crate::sys::show_text(&config::data_dir().join("xdrives.log"));
@@ -125,7 +127,7 @@ impl Render for Prefs {
             cx,
         );
         let start = kit::card(cx).child(run).child(min);
-        let notes = kit::card(cx).child(ne).child(nm);
+        let notes = kit::card(cx).child(ne).child(nm).child(nv);
         let cache = kit::card(cx).child(cache);
         v_flex().size_full().child(kit::head(back, t("Ustawienia", "Settings"))).child(
             div().flex_1().min_h_0().child(

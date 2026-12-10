@@ -31,6 +31,8 @@ enum Page {
 pub struct Shell {
     m: Arc<Manager>,
     views: Vec<View>,
+    /// Numer nowszej wersji programu.
+    new: Option<String>,
     open: Option<Uuid>,
     page: Page,
 }
@@ -39,9 +41,10 @@ impl Shell {
         cx.spawn_in(window, async move |this, cx| loop {
             cx.background_executor().timer(Duration::from_millis(500)).await;
             let r = this.update(cx, |s, cx| {
-                let v = s.m.views();
-                if v != s.views {
+                let (v, new) = (s.m.views(), s.m.new_version());
+                if v != s.views || new != s.new {
                     s.views = v;
+                    s.new = new;
                     cx.notify();
                 }
             });
@@ -50,7 +53,7 @@ impl Shell {
             }
         })
         .detach();
-        Self { views: m.views(), m, open: None, page: Page::List }
+        Self { views: m.views(), new: m.new_version(), m, open: None, page: Page::List }
     }
     fn edit(&mut self, id: Option<Uuid>, window: &mut Window, cx: &mut Context<Self>) {
         let conn = id.and_then(|id| self.views.iter().find(|v| v.conn.id == id)).map(|v| v.conn.clone());
@@ -76,6 +79,7 @@ impl Shell {
     }
     fn refresh(&mut self, cx: &mut Context<Self>) {
         self.views = self.m.views();
+        self.new = self.m.new_version();
         cx.notify();
     }
     fn delete(&mut self, v: &View, window: &mut Window, cx: &mut Context<Self>) {
@@ -331,6 +335,27 @@ impl Shell {
         )
         .into_any_element()
     }
+    /// Pasek „jest nowa wersja”.
+    fn new_bar(&self, v: &str, cx: &mut Context<Self>) -> Div {
+        let (border, bg) = (cx.theme().border, cx.theme().popover);
+        let url = xdrives_core::update::page(v);
+        h_flex()
+            .flex_shrink_0()
+            .px(PAD)
+            .py(px(8.))
+            .gap(px(8.))
+            .items_center()
+            .border_b_1()
+            .border_color(border)
+            .bg(bg)
+            .text_size(px(13.))
+            .child(div().flex_1().min_w_0().child(up(format!("{} {v}", t("Jest nowa wersja:", "New version available:")))))
+            .child(btn("new", None, t("Pobierz", "Download")).h(px(28.)).px(px(10.)).on_click(move |_, _, cx| cx.open_url(&url)))
+            .child(kit::tool("skip", IconName::Close, t("Ukryj", "Hide")).size(px(28.)).on_click(cx.listener(|s, _, _, cx| {
+                s.m.skip_version();
+                s.refresh(cx);
+            })))
+    }
     fn footer(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let th = cx.theme();
         let n = self.views.iter().filter(|v| v.status == Status::On).count();
@@ -410,10 +435,12 @@ impl Render for Shell {
             Page::Prefs(p) => div().flex_1().min_h_0().child(p.clone()).into_any_element(),
             Page::List => {
                 let warn = self.m.load_error.clone();
+                let new = self.new.as_deref().map(|v| self.new_bar(v, cx));
                 let rows: Vec<_> = self.views.iter().map(|v| self.row(v, cx)).collect();
                 v_flex()
                     .flex_1()
                     .min_h_0()
+                    .children(new)
                     .when_some(warn, |d, e| d.child(div().p_3().child(Alert::error("cfg", err(&e)))))
                     .map(|d| {
                         if rows.is_empty() {

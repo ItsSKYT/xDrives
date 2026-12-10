@@ -30,6 +30,7 @@ Get the [latest release](https://github.com/ItsSKYT/xDrives/releases/latest):
 
 - **Windows:** in SmartScreen choose **More info**, then **Run anyway**. There is nothing to install.
 - **macOS:** drag xDrives to Applications and open it. Then allow it in **System Settings → Privacy & Security**.
+  With [Homebrew](https://brew.sh): `brew install --cask itsskyt/tap/xdrives`
 
 </details>
 
